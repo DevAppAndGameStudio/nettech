@@ -18,7 +18,7 @@ let stream = null;
 let facing = "environment";
 let session = 0;          // Her aç/kapat işleminde artar; eski işlemleri geçersiz kılar.
 let resumeOnShow = false;
-let redirecting = false;
+let opening = false;      // Kod okundu, ürün ekranı açılmak üzere.
 
 function setStatus(message, isError = false) {
   statusEl.textContent = message;
@@ -42,14 +42,48 @@ function extractCode(text) {
   return /^[A-Za-z0-9][A-Za-z0-9_-]{2,63}$/.test(compact) ? compact : null;
 }
 
-function goToProduct(code) {
-  if (redirecting) return;
-  redirecting = true;
-  setStatus("Okundu: " + code + " – ürün sayfası açılıyor…");
+function openProduct(code) {
+  if (opening) return;
+  opening = true;
+  setStatus("Okundu: " + code + " – ürün açılıyor…");
   view.classList.add("found");
   if (navigator.vibrate) navigator.vibrate(80);
   // Kısa bekleme: kullanıcı okunan numarayı görebilsin.
-  setTimeout(() => { location.href = BASE_URL + encodeURIComponent(code); }, 400);
+  setTimeout(() => {
+    history.pushState(null, "", "#" + encodeURIComponent(code));
+    render();
+  }, 400);
+}
+
+/* ---------- Ekranlar ---------- */
+
+// Adresteki #barkod varsa ürün ekranını, yoksa kamera ekranını gösterir.
+// Böylece telefonun geri tuşu ve sayfa yenileme de doğru çalışır.
+function render() {
+  let code = null;
+  try { code = extractCode(decodeURIComponent(location.hash.slice(1))); } catch { /* bozuk adres */ }
+
+  opening = false;
+  resumeOnShow = false;
+  stopCamera();
+  const oldFrame = $("productBody").querySelector("iframe");
+  if (oldFrame) oldFrame.remove();
+  $("product").hidden = !code;
+  document.body.classList.toggle("product-open", Boolean(code));
+  if (!code) return;
+
+  $("manual").value = "";
+  $("loading").hidden = false;
+  const page = document.createElement("iframe");
+  page.title = "Ürün " + code;
+  page.addEventListener("load", () => { $("loading").hidden = true; });
+  page.src = BASE_URL + encodeURIComponent(code);
+  $("productBody").append(page);
+}
+
+function closeProduct() {
+  history.pushState(null, "", location.pathname + location.search);
+  render();
 }
 
 /* ---------- Kod çözücü ---------- */
@@ -89,7 +123,7 @@ function grabFrame() {
 
 async function scanLoop(id) {
   let previous = null;
-  while (id === session && !redirecting) {
+  while (id === session && !opening) {
     try {
       const image = video.readyState >= 2 ? grabFrame() : null;
       const [result] = image ? await ZXingWASM.readBarcodes(image, READ_OPTIONS) : [];
@@ -99,7 +133,7 @@ async function scanLoop(id) {
         if (!code) {
           setStatus("Bu kod bir ürün barkodu değil. Başka bir kod okutun.", true);
         } else if (code === previous) {
-          goToProduct(code);   // Yanlış okumaya karşı aynı kod iki kez görülmeli.
+          openProduct(code);   // Yanlış okumaya karşı aynı kod iki kez görülmeli.
           return;
         }
         previous = code;
@@ -245,14 +279,21 @@ torchBtn.addEventListener("click", async () => {
 $("manualForm").addEventListener("submit", (event) => {
   event.preventDefault();
   const code = extractCode($("manual").value);
-  if (code) goToProduct(code);
+  if (code) openProduct(code);
   else setStatus("Geçerli bir barkod numarası girin.", true);
 });
+
+$("homeBtn").addEventListener("click", closeProduct);
+$("queryBtn").addEventListener("click", () => {
+  closeProduct();
+  startCamera();
+});
+window.addEventListener("popstate", render);
 
 // Arka plana geçince kamerayı bırak, dönünce yeniden aç.
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
-    if (stream && !redirecting) {
+    if (stream && !opening) {
       resumeOnShow = true;
       stopCamera();
     }
@@ -262,12 +303,10 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
-// Ürün sayfasından "geri" ile dönülünce sayfa yeniden kullanılabilir olsun.
+// Başka bir siteden "geri" ile dönülünce sayfa yeniden kullanılabilir olsun.
 window.addEventListener("pagehide", releaseCamera);
 window.addEventListener("pageshow", (event) => {
-  if (event.persisted) {
-    redirecting = false;
-    resumeOnShow = false;
-    stopCamera();
-  }
+  if (event.persisted) render();
 });
+
+render();
