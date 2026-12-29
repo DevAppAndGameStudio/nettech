@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>NetTech Barkod Okuyucu</title>
+  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f3f5f9;
+      color: #1d2433;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px 16px;
+    }
+    header { text-align: center; margin-bottom: 16px; }
+    h1 { font-size: 22px; margin: 0 0 4px; }
+    p.sub { margin: 0; color: #5b6478; font-size: 14px; }
+    .card {
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 4px 16px rgba(0,0,0,.08);
+      padding: 16px;
+      width: 100%;
+      max-width: 420px;
+      margin-bottom: 16px;
+    }
+    #reader {
+      width: 100%;
+      min-height: 0;
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    #reader:empty { display: none; }
+    button {
+      width: 100%;
+      padding: 14px;
+      font-size: 16px;
+      border: none;
+      border-radius: 10px;
+      background: #1565c0;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled { background: #9aa5b8; cursor: default; }
+    button.stop { background: #c62828; margin-top: 10px; }
+    .status { margin-top: 12px; font-size: 14px; color: #5b6478; text-align: center; min-height: 20px; }
+    .status.error { color: #c62828; }
+    label { display: block; font-size: 14px; margin-bottom: 6px; color: #5b6478; }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px;
+      font-size: 16px;
+      border: 1px solid #cfd6e4;
+      border-radius: 10px;
+      margin-bottom: 10px;
+    }
+    footer { margin-top: auto; font-size: 12px; color: #8a93a6; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>NetTech Barkod Okuyucu</h1>
+    <p class="sub">Barkodu veya QR kodu kameraya gösterin</p>
+  </header>
+
+  <div class="card">
+    <div id="reader"></div>
+    <button id="startBtn">Kamerayı Aç</button>
+    <button id="stopBtn" class="stop" style="display:none">Kamerayı Kapat</button>
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="card">
+    <label for="manual">Veya barkod numarasını elle girin:</label>
+    <input id="manual" type="text" inputmode="numeric" placeholder="Örn: 8680065624995">
+    <button id="manualBtn">Git</button>
+  </div>
+
+  <footer>&copy; NetTech</footer>
+
+  <script>
+    // Yönlenecek temel adres. Sonuna barkod numarası eklenir.
+    const BASE_URL = "https://nettechservis.com/top/";
+
+    const statusEl = document.getElementById("status");
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    let scanner = null;
+    let redirecting = false;
+
+    function setStatus(msg, isError) {
+      statusEl.textContent = msg;
+      statusEl.className = "status" + (isError ? " error" : "");
+    }
+
+    // Okunan metinden barkod numarasını çıkarır.
+    // Düz numara ise olduğu gibi, URL ise son parçasını alır.
+    function extractCode(text) {
+      const t = String(text).trim();
+      try {
+        const u = new URL(t);
+        const parts = u.pathname.split("/").filter(Boolean);
+        if (parts.length) return parts[parts.length - 1];
+      } catch (e) { /* URL değil, düz metin */ }
+      return t;
+    }
+
+    function goToProduct(text) {
+      if (redirecting) return;
+      const code = extractCode(text);
+      if (!code) {
+        setStatus("Geçersiz kod, tekrar deneyin.", true);
+        return;
+      }
+      redirecting = true;
+      setStatus("Yönlendiriliyor: " + code);
+      const go = () => { window.location.href = BASE_URL + encodeURIComponent(code); };
+      if (scanner) {
+        scanner.stop().catch(() => {}).finally(go);
+      } else {
+        go();
+      }
+    }
+
+    async function startCamera() {
+      if (typeof Html5Qrcode === "undefined") {
+        setStatus("Tarayıcı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edin.", true);
+        return;
+      }
+      startBtn.disabled = true;
+      setStatus("Kamera açılıyor...");
+      try {
+        scanner = new Html5Qrcode("reader", {
+          verbose: false,
+          formatsToSupport: [
+            Html5QrcodeSupportedFormats.EAN_13,
+            Html5QrcodeSupportedFormats.EAN_8,
+            Html5QrcodeSupportedFormats.UPC_A,
+            Html5QrcodeSupportedFormats.UPC_E,
+            Html5QrcodeSupportedFormats.CODE_128,
+            Html5QrcodeSupportedFormats.CODE_39,
+            Html5QrcodeSupportedFormats.QR_CODE
+          ]
+        });
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 260, height: 160 } },
+          (decodedText) => goToProduct(decodedText),
+          () => { /* okunamayan kareler sessizce geçilir */ }
+        );
+        setStatus("Barkodu kameraya gösterin.");
+        stopBtn.style.display = "block";
+      } catch (err) {
+        scanner = null;
+        startBtn.disabled = false;
+        setStatus("Kamera açılamadı. Tarayıcıdan kamera izni verin ya da numarayı elle girin.", true);
+      }
+    }
+
+    async function stopCamera() {
+      if (scanner) {
+        try { await scanner.stop(); } catch (e) {}
+        try { scanner.clear(); } catch (e) {}
+        scanner = null;
+      }
+      stopBtn.style.display = "none";
+      startBtn.disabled = false;
+      setStatus("");
+    }
+
+    startBtn.addEventListener("click", startCamera);
+    stopBtn.addEventListener("click", stopCamera);
+
+    document.getElementById("manualBtn").addEventListener("click", () => {
+      goToProduct(document.getElementById("manual").value);
+    });
+    document.getElementById("manual").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") goToProduct(e.target.value);
+    });
+  </script>
+</body>
+</html>
