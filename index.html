@@ -49,7 +49,7 @@
     }
     button:disabled { background: #9aa5b8; cursor: default; }
     button.stop { background: #c62828; margin-top: 10px; }
-    .status { margin-top: 12px; font-size: 14px; color: #5b6478; text-align: center; min-height: 20px; }
+    .status { margin-top: 12px; font-size: 14px; color: #5b6478; text-align: center; min-height: 20px; white-space: pre-line; }
     .status.error { color: #c62828; }
     label { display: block; font-size: 14px; margin-bottom: 6px; color: #5b6478; }
     input[type="text"] {
@@ -155,17 +155,20 @@
         const config = { fps: 10, qrbox: { width: 260, height: 160 } };
         const onOk = (decodedText) => goToProduct(decodedText);
         const onErr = () => { /* okunamayan kareler sessizce geçilir */ };
+        let camName = "Arka kamera";
         try {
           // Önce arka kamera
           await scanner.start({ facingMode: "environment" }, config, onOk, onErr);
         } catch (firstErr) {
-          // Arka kamera yoksa veya seçilemezse, bulunan ilk kamerayı dene
+          // Arka kamera yoksa veya seçilemezse, bulunan son kamerayı dene
           const cams = await Html5Qrcode.getCameras();
           if (!cams || !cams.length) throw firstErr;
           const cam = cams[cams.length - 1];
+          camName = cam.label || "Kamera";
           await scanner.start(cam.id, config, onOk, onErr);
         }
-        setStatus("Barkodu kameraya gösterin.");
+        const isFront = /front|user|ön|selfie/i.test(camName);
+        setStatus("Açık kamera: " + (isFront ? "ÖN kamera" : "ARKA kamera") + " (" + camName + ")\nBarkodu kameraya gösterin.");
         stopBtn.style.display = "block";
       } catch (err) {
         const name = err && err.name ? err.name : "";
