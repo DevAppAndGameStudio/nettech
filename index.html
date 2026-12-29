@@ -133,6 +133,10 @@
         setStatus("Tarayıcı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edin.", true);
         return;
       }
+      if (!window.isSecureContext) {
+        setStatus("Kamera sadece https:// adresinde çalışır. Lütfen sayfayı https:// ile açın.", true);
+        return;
+      }
       startBtn.disabled = true;
       setStatus("Kamera açılıyor...");
       try {
@@ -148,18 +152,37 @@
             Html5QrcodeSupportedFormats.QR_CODE
           ]
         });
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 260, height: 160 } },
-          (decodedText) => goToProduct(decodedText),
-          () => { /* okunamayan kareler sessizce geçilir */ }
-        );
+        const config = { fps: 10, qrbox: { width: 260, height: 160 } };
+        const onOk = (decodedText) => goToProduct(decodedText);
+        const onErr = () => { /* okunamayan kareler sessizce geçilir */ };
+        try {
+          // Önce arka kamera
+          await scanner.start({ facingMode: "environment" }, config, onOk, onErr);
+        } catch (firstErr) {
+          // Arka kamera yoksa veya seçilemezse, bulunan ilk kamerayı dene
+          const cams = await Html5Qrcode.getCameras();
+          if (!cams || !cams.length) throw firstErr;
+          const cam = cams[cams.length - 1];
+          await scanner.start(cam.id, config, onOk, onErr);
+        }
         setStatus("Barkodu kameraya gösterin.");
         stopBtn.style.display = "block";
       } catch (err) {
+        const name = err && err.name ? err.name : "";
+        const detail = err && err.message ? err.message : String(err);
+        let msg;
+        if (name === "NotAllowedError" || /permission/i.test(detail)) {
+          msg = "Kamera izni verilmemiş. Tarayıcı ayarlarından bu site için kamerayı açın ve sayfayı yenileyin.";
+        } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+          msg = "Bu cihazda kamera bulunamadı.";
+        } else if (name === "NotReadableError") {
+          msg = "Kamera başka bir uygulama tarafından kullanılıyor olabilir. Diğer uygulamaları kapatıp tekrar deneyin.";
+        } else {
+          msg = "Kamera açılamadı (" + (name || detail) + "). Numarayı elle girebilirsiniz.";
+        }
         scanner = null;
         startBtn.disabled = false;
-        setStatus("Kamera açılamadı. Tarayıcıdan kamera izni verin ya da numarayı elle girin.", true);
+        setStatus(msg, true);
       }
     }
 
