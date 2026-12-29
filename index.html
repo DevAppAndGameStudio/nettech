@@ -2,44 +2,90 @@
 <html lang="tr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <script>
+    // Tarayıcılar kamerayı yalnızca HTTPS'te açar. http:// ile gelenleri HTTPS'e taşı.
+    if (location.protocol === "http:" && !window.isSecureContext) {
+      location.replace("https:" + location.href.slice(5));
+    }
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1565c0">
+  <meta name="description" content="Barkod veya QR kodu kamerayla okutun, ürün sayfasına gidin.">
   <title>NetTech Barkod Okuyucu</title>
-  <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231565c0'/%3E%3Cpath d='M7 8v16M11 8v16M15 8v16M20 8v16M25 8v16' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E">
   <style>
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
     body {
       margin: 0;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: #f3f5f9;
       color: #1d2433;
       min-height: 100vh;
+      min-height: 100dvh;
       display: flex;
       flex-direction: column;
       align-items: center;
-      padding: 24px 16px;
+      padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
     }
-    header { text-align: center; margin-bottom: 16px; }
+    header { text-align: center; margin-bottom: 12px; }
     h1 { font-size: 22px; margin: 0 0 4px; }
-    p.sub { margin: 0; color: #5b6478; font-size: 14px; }
+    .sub { margin: 0; color: #5b6478; font-size: 14px; }
     .card {
       background: #fff;
       border-radius: 14px;
       box-shadow: 0 4px 16px rgba(0,0,0,.08);
-      padding: 16px;
+      padding: 14px;
       width: 100%;
-      max-width: 420px;
-      margin-bottom: 16px;
+      max-width: 460px;
+      margin-bottom: 14px;
     }
-    #reader {
+
+    /* Kamera alanının boyutu videodan bağımsızdır; görüntü her zaman yer kaplar. */
+    #view {
+      position: relative;
       width: 100%;
-      min-height: 0;
+      height: min(56vh, 480px);
+      min-height: 260px;
+      margin-bottom: 12px;
       border-radius: 10px;
       overflow: hidden;
+      background: #10141d;
     }
-    #reader:empty { display: none; }
+    #video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #video.mirror { transform: scaleX(-1); }
+    /* Okuma çerçevesi: yalnızca bu alanın içi okunur. */
+    #frame {
+      position: absolute;
+      left: 7%; right: 7%; top: 20%; bottom: 20%;
+      border: 3px solid #fff;
+      border-radius: 12px;
+      box-shadow: 0 0 0 1000px rgba(0,0,0,.4);
+    }
+    #frame::after {
+      content: "";
+      position: absolute;
+      left: 4%; right: 4%; top: 50%;
+      height: 2px;
+      background: #ff5252;
+    }
+    #view.found #frame { border-color: #4ade80; }
+    #view.found #frame::after { background: #4ade80; }
+    #camLabel {
+      position: absolute;
+      left: 10px; top: 10px;
+      padding: 5px 10px;
+      border-radius: 99px;
+      background: rgba(0,0,0,.65);
+      color: #fff;
+      font-size: 13px;
+    }
+
     button {
       width: 100%;
-      padding: 14px;
+      min-height: 48px;
+      padding: 12px;
+      font: inherit;
       font-size: 16px;
       border: none;
       border-radius: 10px;
@@ -47,168 +93,61 @@
       color: #fff;
       cursor: pointer;
     }
-    button:disabled { background: #9aa5b8; cursor: default; }
-    button.stop { background: #c62828; margin-top: 10px; }
-    .status { margin-top: 12px; font-size: 14px; color: #5b6478; text-align: center; min-height: 20px; white-space: pre-line; }
-    .status.error { color: #c62828; }
+    button:disabled { background: #6b7589; cursor: default; }
+    .controls { display: flex; gap: 8px; }
+    .controls button { flex: 1; font-size: 14px; padding: 8px; background: #e4e9f2; color: #1d2433; }
+    .controls button.stop { background: #c62828; color: #fff; }
+    .controls button[aria-pressed="true"] { background: #ffd54f; }
+    button:focus-visible, input:focus-visible { outline: 3px solid #82b1ff; outline-offset: 2px; }
+    #status { margin: 12px 0 0; font-size: 15px; color: #5b6478; text-align: center; min-height: 20px; overflow-wrap: anywhere; }
+    #status.error { color: #c62828; }
     label { display: block; font-size: 14px; margin-bottom: 6px; color: #5b6478; }
-    input[type="text"] {
-      width: 100%;
+    .row { display: flex; gap: 8px; }
+    .row button { width: auto; padding: 12px 22px; }
+    input {
+      flex: 1;
+      min-width: 0;
       padding: 12px;
+      font: inherit;
       font-size: 16px;
-      border: 1px solid #cfd6e4;
+      border: 1px solid #8a93a6;
       border-radius: 10px;
-      margin-bottom: 10px;
     }
-    footer { margin-top: auto; font-size: 12px; color: #8a93a6; }
+    footer { margin-top: auto; font-size: 12px; color: #5b6478; }
   </style>
 </head>
 <body>
   <header>
     <h1>NetTech Barkod Okuyucu</h1>
-    <p class="sub">Barkodu veya QR kodu kameraya gösterin</p>
+    <p class="sub">Barkodu veya QR kodu çerçevenin içine getirin</p>
   </header>
 
-  <div class="card">
-    <div id="reader"></div>
-    <button id="startBtn">Kamerayı Aç</button>
-    <button id="stopBtn" class="stop" style="display:none">Kamerayı Kapat</button>
-    <div id="status" class="status"></div>
-  </div>
+  <main class="card">
+    <div id="view" hidden>
+      <video id="video" playsinline muted autoplay></video>
+      <div id="frame"></div>
+      <div id="camLabel"></div>
+    </div>
+    <button id="startBtn" type="button">Kamerayı Aç</button>
+    <div id="controls" class="controls" hidden>
+      <button id="switchBtn" type="button">Kamera Değiştir</button>
+      <button id="torchBtn" type="button" aria-pressed="false" hidden>Işık</button>
+      <button id="stopBtn" type="button" class="stop">Kapat</button>
+    </div>
+    <p id="status" role="status"></p>
+  </main>
 
-  <div class="card">
-    <label for="manual">Veya barkod numarasını elle girin:</label>
-    <input id="manual" type="text" inputmode="numeric" placeholder="Örn: 8680065624995">
-    <button id="manualBtn">Git</button>
-  </div>
+  <form id="manualForm" class="card">
+    <label for="manual">Veya barkod numarasını elle girin</label>
+    <div class="row">
+      <input id="manual" type="text" inputmode="numeric" autocomplete="off" placeholder="8680065624995">
+      <button type="submit">Git</button>
+    </div>
+  </form>
 
   <footer>&copy; NetTech</footer>
 
-  <script>
-    // Yönlenecek temel adres. Sonuna barkod numarası eklenir.
-    const BASE_URL = "https://nettechservis.com/top/";
-
-    const statusEl = document.getElementById("status");
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    let scanner = null;
-    let redirecting = false;
-
-    function setStatus(msg, isError) {
-      statusEl.textContent = msg;
-      statusEl.className = "status" + (isError ? " error" : "");
-    }
-
-    // Okunan metinden barkod numarasını çıkarır.
-    // Düz numara ise olduğu gibi, URL ise son parçasını alır.
-    function extractCode(text) {
-      const t = String(text).trim();
-      try {
-        const u = new URL(t);
-        const parts = u.pathname.split("/").filter(Boolean);
-        if (parts.length) return parts[parts.length - 1];
-      } catch (e) { /* URL değil, düz metin */ }
-      return t;
-    }
-
-    function goToProduct(text) {
-      if (redirecting) return;
-      const code = extractCode(text);
-      if (!code) {
-        setStatus("Geçersiz kod, tekrar deneyin.", true);
-        return;
-      }
-      redirecting = true;
-      setStatus("Yönlendiriliyor: " + code);
-      const go = () => { window.location.href = BASE_URL + encodeURIComponent(code); };
-      if (scanner) {
-        scanner.stop().catch(() => {}).finally(go);
-      } else {
-        go();
-      }
-    }
-
-    async function startCamera() {
-      if (typeof Html5Qrcode === "undefined") {
-        setStatus("Tarayıcı kütüphanesi yüklenemedi. İnternet bağlantınızı kontrol edin.", true);
-        return;
-      }
-      if (!window.isSecureContext) {
-        setStatus("Kamera sadece https:// adresinde çalışır. Lütfen sayfayı https:// ile açın.", true);
-        return;
-      }
-      startBtn.disabled = true;
-      setStatus("Kamera açılıyor...");
-      try {
-        scanner = new Html5Qrcode("reader", {
-          verbose: false,
-          formatsToSupport: [
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.UPC_A,
-            Html5QrcodeSupportedFormats.UPC_E,
-            Html5QrcodeSupportedFormats.CODE_128,
-            Html5QrcodeSupportedFormats.CODE_39,
-            Html5QrcodeSupportedFormats.QR_CODE
-          ]
-        });
-        const config = { fps: 10, qrbox: { width: 260, height: 160 } };
-        const onOk = (decodedText) => goToProduct(decodedText);
-        const onErr = () => { /* okunamayan kareler sessizce geçilir */ };
-        let camName = "Arka kamera";
-        try {
-          // Önce arka kamera
-          await scanner.start({ facingMode: "environment" }, config, onOk, onErr);
-        } catch (firstErr) {
-          // Arka kamera yoksa veya seçilemezse, bulunan son kamerayı dene
-          const cams = await Html5Qrcode.getCameras();
-          if (!cams || !cams.length) throw firstErr;
-          const cam = cams[cams.length - 1];
-          camName = cam.label || "Kamera";
-          await scanner.start(cam.id, config, onOk, onErr);
-        }
-        const isFront = /front|user|ön|selfie/i.test(camName);
-        setStatus("Açık kamera: " + (isFront ? "ÖN kamera" : "ARKA kamera") + " (" + camName + ")\nBarkodu kameraya gösterin.");
-        stopBtn.style.display = "block";
-      } catch (err) {
-        const name = err && err.name ? err.name : "";
-        const detail = err && err.message ? err.message : String(err);
-        let msg;
-        if (name === "NotAllowedError" || /permission/i.test(detail)) {
-          msg = "Kamera izni verilmemiş. Tarayıcı ayarlarından bu site için kamerayı açın ve sayfayı yenileyin.";
-        } else if (name === "NotFoundError" || name === "OverconstrainedError") {
-          msg = "Bu cihazda kamera bulunamadı.";
-        } else if (name === "NotReadableError") {
-          msg = "Kamera başka bir uygulama tarafından kullanılıyor olabilir. Diğer uygulamaları kapatıp tekrar deneyin.";
-        } else {
-          msg = "Kamera açılamadı (" + (name || detail) + "). Numarayı elle girebilirsiniz.";
-        }
-        scanner = null;
-        startBtn.disabled = false;
-        setStatus(msg, true);
-      }
-    }
-
-    async function stopCamera() {
-      if (scanner) {
-        try { await scanner.stop(); } catch (e) {}
-        try { scanner.clear(); } catch (e) {}
-        scanner = null;
-      }
-      stopBtn.style.display = "none";
-      startBtn.disabled = false;
-      setStatus("");
-    }
-
-    startBtn.addEventListener("click", startCamera);
-    stopBtn.addEventListener("click", stopCamera);
-
-    document.getElementById("manualBtn").addEventListener("click", () => {
-      goToProduct(document.getElementById("manual").value);
-    });
-    document.getElementById("manual").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") goToProduct(e.target.value);
-    });
-  </script>
+  <script src="vendor/zxing-reader.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>
